@@ -7,6 +7,28 @@ import (
 	"github.com/pengstem/neromancer/internal/domain"
 )
 
+func TestTimelineAddButtonStartsACard(t *testing.T) {
+	app, cleanup := newAuditTestApp(t)
+	defer cleanup()
+	app.openTimeline()
+
+	tt := newFastTester(app.RootView, 412, 892)
+	settleAudit(tt)
+	if err := tt.Click("加一张"); err != nil {
+		t.Fatal(err)
+	}
+	settleAudit(tt)
+	if len(app.TimelineCards) != 1 {
+		t.Fatalf("cards = %d", len(app.TimelineCards))
+	}
+	if app.TimelineCards[0].Title != "写一句" {
+		t.Fatalf("title = %q", app.TimelineCards[0].Title)
+	}
+	if !app.TimelinePostOpen || !tt.HasText("新的一条") {
+		t.Fatalf("new card did not open, texts=%v", tt.Texts())
+	}
+}
+
 func TestTimelineCardOpensTheSamePostAtThatMoment(t *testing.T) {
 	app, cleanup := newAuditTestApp(t)
 	defer cleanup()

@@ -106,7 +106,9 @@ func (a *App) renderTimelineAxisPage(c *ui.Context, pal SurfacePalette, top, bot
 				}
 			})
 		})
-		ui.Row(c).FillWidth().Padding(8, 0, 12+bottom, 0).Children(func() {
+		ui.Row(c).FillWidth().Padding(8, 0, 12+bottom, 0).Gap(8).AlignItems(ui.Center).Children(func() {
+			a.renderTimelineAddButton(c, pal)
+			ui.Box(c).Grow(1)
 			if GhostIconAction(c, "timeline_ask", IconBubble, "问一句", false).Clicked() {
 				mygo.Haptics.Selection()
 				a.TimelineDrawerOpen = true
@@ -140,11 +142,57 @@ func (a *App) renderTimelineChrome(c *ui.Context, pal SurfacePalette, title stri
 		if !a.TimelineSearchOpen || post {
 			ui.Text(c, title).FontSize(FontTitle).Bold().TextColor(pal.Ink).Grow(1).MinWidth(0).SingleLine()
 		}
+		if post && GhostIconAction(c, "timeline_add_post", IconPlus, "加一张", false).Clicked() {
+			mygo.Haptics.Selection()
+			a.addTimelineCard()
+		}
 		if GhostIconAction(c, "timeline_close", IconClose, "离开时间线", false).Clicked() {
 			mygo.Haptics.Selection()
 			a.closeTimeline()
 		}
 	})
+}
+
+func (a *App) renderTimelineAddButton(c *ui.Context, pal SurfacePalette) {
+	add := ui.ButtonBase(c).Key("timeline_add").
+		Padding(8, 12).Radius(RadiusControl).Gap(6).AlignItems(ui.Center).
+		Background(pal.SoftPanel).Cursor(ui.CursorPointer).Label("加一张")
+	mobile.Ink(add)
+	add.OnClick(func() {
+		mygo.Haptics.Selection()
+		a.addTimelineCard()
+	}).Children(func() {
+		ui.Icon(c, IconPlus).Size(16, 16).TextColor(pal.Ink)
+		ui.Text(c, "加一张").FontSize(FontMeta).Bold().TextColor(pal.Ink)
+	})
+}
+
+func (a *App) addTimelineCard() {
+	now := time.Now()
+	if !a.timelineHasAxis(a.TimelineAxisID) {
+		id := "axis_" + now.Format("20060102150405.000")
+		a.TimelineAxes = append(a.TimelineAxes, domain.TimelineAxis{
+			ID: id, Name: "新的一条", CreatedAt: now, UpdatedAt: now,
+		})
+		a.TimelineAxisID = id
+	}
+	seq := 1
+	for _, card := range a.TimelineCards {
+		if card.Seq >= seq {
+			seq = card.Seq + 1
+		}
+	}
+	axis, _ := a.currentTimelineAxis()
+	card := domain.TimelineCard{
+		ID:         "card_" + now.Format("20060102150405.000"),
+		AxisID:     a.TimelineAxisID,
+		Title:      "写一句",
+		EventName:  axis.Name,
+		CapturedAt: now,
+		Seq:        seq,
+	}
+	a.TimelineCards = append(a.TimelineCards, card)
+	a.openTimelinePost(card.ID)
 }
 
 func (a *App) jumpTimelineSearch() {
