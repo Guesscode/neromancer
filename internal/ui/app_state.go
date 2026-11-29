@@ -45,6 +45,7 @@ type Deps struct {
 	Organize *service.OrganizeService
 	Incubate *service.IncubateService
 	Share    *service.ShareService
+	Visual   service.VisualService
 }
 
 // App owns the reactive native UI state across Android/iOS mobile and Desktop preview.
@@ -122,6 +123,51 @@ type App struct {
 	CaptureRecallHits  []domain.RecallMatch
 	AppendEvidenceText string
 
+	// Timeline screen. Filling the cards belongs to splitting and grouping, which stay unwired.
+	TimelineOpen           bool
+	TimelineAxes           []domain.TimelineAxis
+	TimelineCards          []domain.TimelineCard
+	TimelineAxisID         string
+	TimelineSearchOpen     bool
+	TimelineSearch         string
+	TimelinePostOpen       bool
+	TimelineFocusCardID    string
+	TimelineDrawerOpen     bool
+	TimelineChatDraft      string
+	TimelineChatAnswer     string
+	TimelinePortrait       string
+	TimelinePortraitAsk    bool
+	FocusEvidenceID        string
+	TimelineScroll         ui.ScrollState
+	TimelinePostScroll     ui.ScrollState
+	TimelineSectionHandles map[string]*ui.Handle
+	TimelineTitlePtrs      map[string]*string
+	TimelineDialHandle     ui.Handle
+
+	// Workbench. Pictures come from the mock that stands in for Excalidraw and Manim slides.
+	WorkbenchOpen        bool
+	WorkbenchFull        bool
+	WorkbenchBusy        bool
+	WorkbenchPlaying     bool
+	WorkbenchRetryRevise bool
+	WorkbenchDraft       string
+	WorkbenchLastPrompt  string
+	WorkbenchNote        string
+	WorkbenchTaskID      string
+	WorkbenchStatus      domain.VisualStatus
+	WorkbenchArtifact    domain.VisualArtifact
+	WorkbenchFrame       int
+	WorkbenchZoom        float32
+	WorkbenchPanX        float32
+	WorkbenchPanY        float32
+	WorkbenchDialHandle  ui.Handle
+	workbenchGen         int
+	workbenchStop        context.CancelFunc
+	workbenchTick        time.Time
+	workbenchDrag        bool
+	workbenchLastX       float32
+	workbenchLastY       float32
+
 	// Floating Orb state (desktop window + in-app quick pill)
 	FloatExpanded  bool
 	FloatQuickText string
@@ -168,6 +214,15 @@ func NewApp(deps Deps) (*App, error) {
 		SettingsModel:      deps.Config.DeepSeekModel,
 		Pulse:              newPulseViewState(),
 		OrbDial:            OrbDialState{HoverIdx: -1},
+		WorkbenchZoom:      1,
+	}
+
+	if a.Deps.Visual == nil {
+		mock := service.NewMockVisualService()
+		if deps.Store != nil {
+			mock.KeepIn(deps.Store)
+		}
+		a.Deps.Visual = mock
 	}
 
 	if deps.Share != nil {
@@ -385,7 +440,13 @@ func (a *App) refreshSelectedDetails() {
 func (a *App) SelectNode(id string) {
 	a.SelectedID = id
 	if n, ok := a.NodeByID[id]; ok && a.Pulse.CollapsedFolders != nil {
-		delete(a.Pulse.CollapsedFolders, domain.ResolveIdeaFolder(n))
+		folder := domain.ResolveIdeaFolder(n)
+		delete(a.Pulse.CollapsedFolders, folder)
+		if a.Pulse.GraphFolder != folder {
+			a.Pulse.GraphFolder = folder
+			a.Pulse.PanX = 0
+			a.Pulse.PanY = 0
+		}
 	}
 	a.refreshSelectedDetails()
 }
@@ -584,6 +645,8 @@ func (a *App) RootView(c *ui.Context) {
 		// Mobile-friendly bottom sheets & full-screen capture morph layer
 		ui.Box(c).Key("modal_slot_detail").Children(func() { a.renderDetailSheet(c) })
 		a.renderCaptureModal(c)
+		a.renderTimeline(c)
+		a.renderWorkbench(c)
 		ui.Box(c).Key("modal_slot_evidence").Children(func() { a.renderEvidenceModal(c) })
 		ui.Box(c).Key("modal_slot_settings").Children(func() { a.renderSettingsModal(c) })
 		ui.Box(c).Key("modal_slot_share").Children(func() { a.renderShareModal(c) })

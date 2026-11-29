@@ -101,6 +101,58 @@ func archiveOptionSpec(altMode ArchiveViewMode, a *App) orbDialOption {
 	}
 }
 
+const timelineDialHover = -2
+
+func hitTimelineDial(localX, localY float32) bool {
+	return hitSideDial(localX, localY, 1)
+}
+
+func (a *App) renderTimelineDialButton(c *ui.Context, rightPad, bottomPad float32) {
+	target := float32(0)
+	if a.CaptureDialOpen {
+		target = 1
+	}
+	btn := ui.ButtonBase(c).Key("dash_dial_timeline").Bind(&a.TimelineDialHandle)
+	prog := btn.AnimateTo("timeline_out", target, ui.Animation{
+		Spring: ui.SpringOptions{Duration: 370 * time.Millisecond, Bounce: 0.14},
+	})
+	alpha := clamp01f(prog * 1.35)
+	// Rest just clear of the seal, then sit one small gap left of the plus.
+	startRight := rightPad + orbDialMainSize
+	openRight := startRight + orbDialGap
+	right := startRight + (openRight-startRight)*prog
+	bottom := bottomPad + (orbDialMainSize-orbDialItemSize)*0.5
+
+	hovered := a.CaptureDialOpen && a.OrbDial.HoverIdx == timelineDialHover
+	bg := orbMonoWhite
+	fg := orbMonoBlack
+	border := orbMonoBorderLight
+	if hovered || btn.Pressed() {
+		bg = orbMonoBlack
+		fg = orbMonoWhite
+		border = orbMonoBlack
+	}
+	btn.Absolute().Right(right).Bottom(bottom).
+		Size(orbDialItemSize, orbDialItemSize).Radius(orbDialItemSize*0.5).Center().
+		Background(bg).Border(1, border).TextColor(fg).
+		Opacity(alpha).
+		Shadow(0, 5, 14, 0, ui.RGBA(0, 0, 0, 0.1*alpha)).
+		FocusRing(false).
+		Cursor(ui.CursorPointer).
+		Label("时间线")
+	if !a.CaptureDialOpen || alpha <= 0.2 {
+		btn.PassThrough()
+	} else {
+		btn.OnClick(func() {
+			mygo.Haptics.Selection()
+			a.openTimeline()
+		})
+	}
+	btn.Children(func() {
+		ui.Icon(c, IconTimeline).Size(20, 20).TextColor(fg)
+	})
+}
+
 func hitOrbDialOption(localX, localY float32, count int) int {
 	if count <= 0 {
 		return -1
@@ -175,9 +227,9 @@ func (a *App) renderFloatingOrbCircle(
 	emergeScale := 0.44 + 0.56*max(float32(0), min(float32(1.12), prog))
 
 	if !interactive {
-		ui.Box(c).Key(item.key + "_retreat").
+		ui.Box(c).Key(item.key+"_retreat").
 			Absolute().Left(insetX).Bottom(floatBottom).
-			Size(orbDialItemSize, orbDialItemSize).Radius(orbDialItemSize * 0.5).Center().
+			Size(orbDialItemSize, orbDialItemSize).Radius(orbDialItemSize*0.5).Center().
 			Background(orbMonoWhite).
 			Border(1, orbMonoBorderLight).
 			Shadow(0, 5, 14, 0, ui.RGBA(0, 0, 0, 0.08*alpha)).
@@ -239,7 +291,7 @@ func (a *App) renderFloatingOrbCircle(
 	magY := orbBtn.Spring("mag_y", pullY, ui.SpringOptions{Duration: 160 * time.Millisecond})
 
 	orbBtn.Absolute().Left(insetX).Bottom(floatBottom).
-		Size(orbDialItemSize, orbDialItemSize).Radius(orbDialItemSize * 0.5).Center().
+		Size(orbDialItemSize, orbDialItemSize).Radius(orbDialItemSize*0.5).Center().
 		Background(bg).
 		Border(1, borderCol).
 		Shadow(0, 6, shadowBlur, 0, ui.RGBA(0, 0, 0, shadowAlpha*alpha)).
@@ -263,7 +315,7 @@ func captureFabAnchorPads(phone bool, bottomSafe float32) (rightPad, bottomPad f
 }
 
 func (a *App) renderFloatingOrbDial(c *ui.Context, pal SurfacePalette, archiveProgress float32) {
-	if a.DetailSheetOpen || a.EvidenceModalOpen || a.SettingsModalOpen || a.ShareModalOpen {
+	if a.TimelineOpen || a.WorkbenchOpen || a.DetailSheetOpen || a.EvidenceModalOpen || a.SettingsModalOpen || a.ShareModalOpen {
 		return
 	}
 	if a.CaptureModalOpen && a.CaptureAnim.Phase == CaptureAnimOpen {
@@ -538,7 +590,7 @@ func (a *App) renderFloatingOrbDial(c *ui.Context, pal SurfacePalette, archivePr
 		}
 
 		sealBtn.Absolute().Left(0).Bottom(0).
-			Size(orbDialMainSize, orbDialMainSize).Radius(orbDialMainSize * 0.5).Center().
+			Size(orbDialMainSize, orbDialMainSize).Radius(orbDialMainSize*0.5).Center().
 			Background(sealBg).
 			Border(1, sealBorder).
 			Shadow(0, 7, 20, 0, ui.RGBA(0, 0, 0, 0.18)).
@@ -592,7 +644,12 @@ func (a *App) renderFloatingOrbDial(c *ui.Context, pal SurfacePalette, archivePr
 					}
 					held := !d.DownAt.IsZero() && now.Sub(d.DownAt) >= orbDialHoldThreshold
 					hit := hitOrbDialOption(ev.X, ev.Y, len(activeOptions))
-					if !d.Scrubbing && (moved >= 6 || held || hit >= 0) {
+					if !inArchive && hitWorkbenchDial(ev.X, ev.Y) {
+						hit = workbenchDialHover
+					} else if !inArchive && hitTimelineDial(ev.X, ev.Y) {
+						hit = timelineDialHover
+					}
+					if !d.Scrubbing && (moved >= 6 || held || hit >= 0 || hit == timelineDialHover || hit == workbenchDialHover) {
 						d.Scrubbing = true
 						if !dialOpen {
 							mygo.Haptics.Medium()
@@ -606,7 +663,7 @@ func (a *App) renderFloatingOrbDial(c *ui.Context, pal SurfacePalette, archivePr
 						}
 						if hit != d.HoverIdx {
 							d.HoverIdx = hit
-							if hit >= 0 {
+							if hit >= 0 || hit == timelineDialHover || hit == workbenchDialHover {
 								mygo.Haptics.Selection()
 							}
 						}
@@ -623,6 +680,11 @@ func (a *App) renderFloatingOrbDial(c *ui.Context, pal SurfacePalette, archivePr
 					hoverIdx := d.HoverIdx
 					if dialOpen && hoverIdx < 0 && wasScrubbing {
 						hoverIdx = hitOrbDialOption(ev.X, ev.Y, len(activeOptions))
+						if !inArchive && hitWorkbenchDial(ev.X, ev.Y) {
+							hoverIdx = workbenchDialHover
+						} else if !inArchive && hitTimelineDial(ev.X, ev.Y) {
+							hoverIdx = timelineDialHover
+						}
 					}
 					d.Pressing = false
 					d.Scrubbing = false
@@ -633,6 +695,16 @@ func (a *App) renderFloatingOrbDial(c *ui.Context, pal SurfacePalette, archivePr
 						if !wasOpen {
 							setDialOpen(false)
 						}
+						return true
+					}
+					if dialOpen && hoverIdx == workbenchDialHover {
+						mygo.Haptics.Selection()
+						a.openWorkbench()
+						return true
+					}
+					if dialOpen && hoverIdx == timelineDialHover {
+						mygo.Haptics.Selection()
+						a.openTimeline()
 						return true
 					}
 					if dialOpen && hoverIdx >= 0 && hoverIdx < len(activeOptions) {
@@ -676,7 +748,7 @@ func (a *App) renderFloatingOrbDial(c *ui.Context, pal SurfacePalette, archivePr
 		sealBtn.Children(func() {
 			if t < 0.99 {
 				dashScale := 1.0 - 0.28*t
-				ui.Box(c).Absolute().Fill().Center().Opacity(1.0 - t).Scale(dashScale, dashScale).PassThrough().Children(func() {
+				ui.Box(c).Absolute().Fill().Center().Opacity(1.0-t).Scale(dashScale, dashScale).PassThrough().Children(func() {
 					ui.Icon(c, IconPlus).Size(22, 22).TextColor(sealFg).Rotate(plusAngle)
 				})
 			}
@@ -701,4 +773,9 @@ func (a *App) renderFloatingOrbDial(c *ui.Context, pal SurfacePalette, archivePr
 			}
 		})
 	})
+
+	if !inArchive {
+		a.renderTimelineDialButton(c, rightPad, bottomPad)
+		a.renderWorkbenchDialButton(c, rightPad, bottomPad)
+	}
 }
